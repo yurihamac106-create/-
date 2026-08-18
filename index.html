@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>無機化学反応式カードゲーム</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden; /* 全体スクロール抑止 */
+      font-family: "Helvetica Neue", Arial, sans-serif;
+      background-color: #f1f5f9;
+      color: #1e293b;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 8px;
+      gap: 6px;
+    }
+
+    h1 { text-align: center; font-size: 1.1rem; flex-shrink: 0; }
+
+    /* ロビー画面 */
+    .setup-card {
+      background: white;
+      padding: 15px;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+      margin-bottom: 10px;
+    }
+    .setup-group { margin-bottom: 8px; }
+    label { font-weight: bold; display: block; margin-bottom: 4px; font-size: 0.85rem; }
+    input, select {
+      width: 100%;
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      background-color: white;
+    }
+    .btn-group { display: flex; gap: 8px; margin-top: 8px; }
+
+    .btn {
+      flex: 1;
+      padding: 8px 12px;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      font-size: 0.85rem;
+      cursor: pointer;
+      color: white;
+      transition: opacity 0.2s;
+    }
+    .btn-primary { background-color: #2563eb; }
+    .btn-success { background-color: #10b981; }
+    .btn-danger { background-color: #ef4444; }
+
+    .player-list { list-style: none; margin: 8px 0; }
+    .player-item {
+      padding: 6px 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+    }
+    .badge-ai { background: #64748b; color: white; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; }
+
+    /* ゲーム画面構成 */
+    #game-screen {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      gap: 6px;
+      min-height: 0;
+    }
+
+    .panel {
+      background: white;
+      padding: 6px 10px;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 最上段: 課題タブ＆ボードエリア */
+    .task-panel { flex-shrink: 0; }
+    .section-label {
+      font-weight: bold;
+      font-size: 0.75rem;
+      color: #475569;
+      margin-bottom: 2px;
+    }
+    .reaction-tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      margin-bottom: 2px;
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      min-width: 30px;
+      height: 24px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      border-radius: 4px;
+      font-weight: bold;
+      font-size: 0.75rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    /* 追加：手札から今すぐ置ける課題のハイライトスタイル */
+    .tab-btn.playable-task {
+      background: #3b82f6;
+      color: white;
+      border-color: #1d4ed8;
+      box-shadow: 0 0 4px rgba(59, 130, 246, 0.5);
+    }
+    .tab-btn.in-progress { background: #f97316; color: white; border-color: #ea580c; }
+    .tab-btn.completed { background: #10b981; color: white; border-color: #059669; }
+    .tab-btn.active { box-shadow: 0 0 0 2px #93c5fd; font-size: 0.85rem; font-weight: bold; }
+
+    .reaction-header { font-weight: bold; margin-bottom: 3px; font-size: 0.85rem; color: #1e3a8a; }
+    .board-container {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      align-items: center;
+      background: #f8fafc;
+      border-radius: 6px;
+      padding: 4px;
+      border: 1px solid #e2e8f0;
+    }
+    .slot-wrapper { display: flex; align-items: center; gap: 4px; }
+    .symbol-text { font-size: 0.9rem; font-weight: bold; color: #475569; }
+
+    .slot {
+      min-width: 65px;
+      height: 52px;
+      border: 2px dashed #94a3b8;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: white;
+      cursor: pointer;
+    }
+    .slot.bonus { background-color: #e2e8f0; border-color: #64748b; }
+    .slot.filled { border-style: solid; border-color: #10b981; background-color: #ecfdf5; }
+    .slot-label { font-size: 0.55rem; color: #64748b; margin-bottom: 1px; }
+    .slot-val { font-size: 0.75rem; font-weight: bold; color: #0f172a; }
+
+    /* 2段目: 手番・ステータス表示 */
+    .status-panel { flex-shrink: 0; }
+    .status-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .turn-display { font-size: 0.95rem; font-weight: bold; color: #2563eb; }
+    
+    .players-status {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .player-card-count {
+      background: #f1f5f9;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.7rem;
+      font-weight: bold;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+    .player-card-count.active-player {
+      background: #dbeafe;
+      border-color: #3b82f6;
+      color: #1e40af;
+    }
+    .player-card-count.finished {
+      background: #fef08a;
+      border-color: #eab308;
+      color: #854d0e;
+    }
+
+    /* 3段目: 手札エリア（スクロール不要＆折り返し表示） */
+    .hand-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow: hidden;
+    }
+    .hand-section {
+      display: flex;
+      flex-direction: column;
+      background: #f8fafc;
+      border-radius: 6px;
+      padding: 4px 6px;
+      border: 1px solid #e2e8f0;
+    }
+    .hand-section-title {
+      font-size: 0.75rem;
+      font-weight: bold;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .playable-title { color: #059669; }
+    .unplayable-title { color: #64748b; }
+
+    /* カード一覧: 縦スクロールなく折り返し配置 */
+    .card-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .card {
+      position: relative;
+      min-width: 80px;
+      height: 58px;
+      background: white;
+      border: 2px solid #cbd5e1;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.15s;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+    .card.playable {
+      border-color: #10b981;
+      background-color: #f0fdf4;
+      box-shadow: 0 0 0 1px #10b981;
+    }
+    .card.selected {
+      border-color: #f59e0b !important;
+      background-color: #fef3c7 !important;
+      transform: translateY(-2px);
+    }
+    
+    .card-formula {
+      font-size: 1rem;
+      font-weight: bold;
+      color: #1e3a8a;
+      line-height: 1.1;
+    }
+    .card-tasks-info {
+      width: 100%;
+      background: #ffffff;
+      border-radius: 3px;
+      padding: 1px 2px;
+      text-align: center;
+      font-size: 0.6rem;
+      color: #475569;
+      border: 1px solid #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-count-badge {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      background: #ef4444;
+      color: white;
+      font-size: 0.65rem;
+      font-weight: bold;
+      padding: 1px 5px;
+      border-radius: 10px;
+    }
+
+    /* 候補課題タグ */
+    .candidate-panel {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 0.75rem;
+      flex-shrink: 0;
+    }
+    .candidate-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+    .candidate-tag {
+      background: #2563eb;
+      color: white;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 0.7rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    sub { font-size: 0.7em; vertical-align: sub; }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <h1>無機化学反応式カードゲーム</h1>
+
+  <!-- 1. ロビー画面 -->
+  <div id="lobby-screen">
+    <div class="setup-card">
+      <h2>ルーム設定</h2>
+      <div class="setup-group" style="margin-top:8px;">
+        <label for="player-name">プレイヤー名:</label>
+        <input type="text" id="player-name" value="プレイヤー1">
+      </div>
+
+      <div class="setup-group">
+        <label for="ai-difficulty">AI（CPU）のつよさ:</label>
+        <select id="ai-difficulty">
+          <option value="easy">🟢 よわい （ミスあり・初心者向け）</option>
+          <option value="normal" selected>🟡 ふつう （標準難易度）</option>
+          <option value="hard">🔴 つよい （ボーナス狙い・戦略重視）</option>
+        </select>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn btn-primary" onclick="createRoom()">部屋を作る（ホスト）</button>
+      </div>
+
+      <hr style="margin: 10px 0; border: none; border-top: 1px solid #cbd5e1;">
+
+      <div class="setup-group">
+        <label for="room-code-input">4桁の部屋番号を入力:</label>
+        <input type="number" id="room-code-input" placeholder="例: 1234">
+      </div>
+      <button class="btn btn-success" onclick="joinRoom()">部屋に入る（ゲスト）</button>
+    </div>
+
+    <div id="waiting-room" class="setup-card" style="display: none;">
+      <h3>部屋番号: <span id="display-room-code" style="color:#2563eb;">----</span></h3>
+      <p style="color:#64748b; font-size:0.75rem; margin-top:2px;">※参加者が不足している場合、自動でAIが補充されます。</p>
+      <ul class="player-list" id="player-list"></ul>
+      <button class="btn btn-primary" onclick="startGame()">対戦を開始する</button>
+    </div>
+  </div>
+
+  <!-- 2. 対戦画面 -->
+  <div id="game-screen">
+
+    <!-- 1段目: 進行中/完了した課題＆ボードエリア -->
+    <div class="panel task-panel">
+      <div class="section-label">進行中の課題 (青文字/青背景 = 今すぐ置ける課題):</div>
+      <div class="reaction-tabs" id="active-reaction-tabs"></div>
+
+      <div class="section-label" style="color:#10b981;">完了した課題:</div>
+      <div class="reaction-tabs" id="completed-reaction-tabs"></div>
+
+      <div class="reaction-header" id="reaction-title">反応式ボード</div>
+      <div class="board-container" id="board"></div>
+    </div>
+
+    <!-- 2段目: 手番・ステータス -->
+    <div class="panel status-panel">
+      <div class="status-bar">
+        <div>
+          <div id="turn-display" class="turn-display">手番: --</div>
+          <div id="msg-display" style="font-size:0.75rem; color:#475569;">好きな反応式タブを選んでカードを置いてください。</div>
+        </div>
+        <button class="btn btn-danger" style="flex:none; padding:4px 12px; font-size:0.8rem;" onclick="handlePass()">パス</button>
+      </div>
+
+      <div class="players-status" id="players-status"></div>
+    </div>
+
+    <!-- 3段目: 手札エリア（段分け・スクロール不要化） -->
+    <div class="panel hand-panel">
+      <!-- 今置けるカード -->
+      <div class="hand-section">
+        <div class="hand-section-title playable-title">
+          🟢 今おけるもの (選択中タブの次の枠に配置可能)
+        </div>
+        <div class="card-list" id="hand-playable"></div>
+      </div>
+
+      <!-- まだ置けないカード -->
+      <div class="hand-section">
+        <div class="hand-section-title unplayable-title">
+          ⚪ まだ置けないもの
+        </div>
+        <div class="card-list" id="hand-unplayable"></div>
+      </div>
+
+      <!-- 選択中カードの配置可能な課題候補一覧 -->
+      <div id="candidate-panel" class="candidate-panel" style="display:none;">
+        <div>選択中: <strong id="selected-card-name" style="color:#1e3a8a;"></strong> が必要な課題（クリックで切り替え）:</div>
+        <div class="candidate-tags" id="candidate-tags"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const reactionsMaster = [
+    { id: 1, name: "塩素と水の反応", pattern: ["Cl<sub>2</sub>", "+ 2H<sub>2</sub>O → 4", "HCl", "+", "O<sub>2</sub>"] },
+    { id: 2, name: "フッ素と水の反応", pattern: ["F<sub>2</sub>", "+ H<sub>2</sub>O →", "HF", "+", "O<sub>2</sub>"] },
+    { id: 3, name: "塩素の発生（実験室）", pattern: ["Cl<sub>2</sub>", "+ 2H<sub>2</sub>O → 4", "HCl", "+", "HClO"] },
+    { id: 4, name: "二酸化マンガンと塩酸", pattern: ["MnO<sub>2</sub>", "+ 4", "HCl", "→ MnCl<sub>2</sub> + 2H<sub>2</sub>O +", "Cl<sub>2</sub>"] },
+    { id: 5, name: "高度さらし粉と塩酸", pattern: ["Ca(ClO)<sub>2</sub>", "+ 2", "HCl", "→ CaCl<sub>2</sub> + 2H<sub>2</sub>O + 2", "Cl<sub>2</sub>"] },
+    { id: 6, name: "フッ化水素の発生", pattern: ["CaF<sub>2</sub>", "+", "H<sub>2</sub>SO<sub>4</sub>", "→ CaSO<sub>4</sub> + 2", "HF"] },
+    { id: 7, name: "二酸化ケイ素とフッ化水素①", pattern: ["SiO<sub>2</sub>", "+ 4", "HF", "→ SiF<sub>4</sub> + 2H<sub>2</sub>O"] },
+    { id: 8, name: "二酸化ケイ素とフッ化水素②", pattern: ["SiO<sub>2</sub>", "+ 6", "HF", "→ H<sub>2</sub>SiF<sub>6</sub> + 2H<sub>2</sub>O"] },
+    { id: 9, name: "塩化ナトリウムと濃硫酸", pattern: ["NaCl", "+", "H<sub>2</sub>SO<sub>4</sub>", "→ NaHSO<sub>4</sub> +", "HCl"] },
+    { id: 10, name: "二酸化ケイ素と塩酸（弱酸遊離）", pattern: ["Na<sub>2</sub>SiO<sub>3</sub>", "+ 2", "HCl", "→ H<sub>2</sub>SiO<sub>3</sub> + 2", "NaCl"] },
+    { id: 11, name: "酸素の発生（過酸化水素）", pattern: ["2", "H<sub>2</sub>O<sub>2</sub>", "→ 2H<sub>2</sub>O +", "O<sub>2</sub>"] },
+    { id: 12, name: "硫化水素の発生", pattern: ["FeS", "+", "H<sub>2</sub>SO<sub>4</sub>", "→ FeSO<sub>4</sub> +", "H<sub>2</sub>S"] },
+    { id: 13, name: "接触法 ①", pattern: ["S", "+", "O<sub>2</sub>", "→", "SO<sub>2</sub>"] },
+    { id: 14, name: "接触法 ②", pattern: ["2", "SO<sub>2</sub>", "+", "O<sub>2</sub>", "→ 2SO<sub>3</sub>"] },
+    { id: 15, name: "二酸化硫黄と硫化水素", pattern: ["SO<sub>2</sub>", "+ 2", "H<sub>2</sub>S", "→ 2H<sub>2</sub>O + 3", "S"] },
+    { id: 16, name: "二酸化硫黄の発生", pattern: ["NaHSO<sub>3</sub>", "+", "H<sub>2</sub>SO<sub>4</sub>", "→ NaHSO<sub>4</sub> + H<sub>2</sub>O +", "SO<sub>2</sub>"] },
+    { id: 17, name: "銅と濃硫酸の反応", pattern: ["Cu", "+ 2", "H<sub>2</sub>SO<sub>4</sub>", "→ CuSO<sub>4</sub> + 2H<sub>2</sub>O +", "SO<sub>2</sub>"] },
+    { id: 18, name: "ハーバー・ボッシュ法", pattern: ["N<sub>2</sub>", "+ 3", "H<sub>2</sub>", "→ 2", "NH<sub>3</sub>"] },
+    { id: 19, name: "アンモニアと塩酸", pattern: ["NH<sub>3</sub>", "+", "HCl", "→", "NH<sub>4</sub>Cl"] },
+    { id: 20, name: "アンモニアの発生（実験室）", pattern: ["2", "NH<sub>4</sub>Cl", "+", "Ca(OH)<sub>2</sub>", "→ CaCl<sub>2</sub> + 2H<sub>2</sub>O + 2", "NH<sub>3</sub>"] },
+    { id: 21, name: "オストワルト法 ①", pattern: ["4", "NH<sub>3</sub>", "+ 5", "O<sub>2</sub>", "→ 4", "NO", "+ 6H<sub>2</sub>O"] },
+    { id: 22, name: "オストワルト法 ②", pattern: ["2", "NO", "+", "O<sub>2</sub>", "→ 2", "NO<sub>2</sub>"] },
+    { id: 23, name: "オストワルト法 ③", pattern: ["3", "NO<sub>2</sub>", "+ H<sub>2</sub>O → 2", "HNO<sub>3</sub>", "+", "NO"] },
+    { id: 24, name: "二酸化炭素の発生（石灰石）", pattern: ["CaCO<sub>3</sub>", "+ 2", "HCl", "→ CaCl<sub>2</sub> + H<sub>2</sub>O +", "CO<sub>2</sub>"] },
+    { id: 25, name: "一酸化炭素の発生（ギ酸）", pattern: ["HCOOH", "→ H<sub>2</sub>O +", "CO"] },
+    { id: 26, name: "二酸化ケイ素と水酸化ナトリウム", pattern: ["SiO<sub>2</sub>", "+ 2", "NaOH", "→", "Na<sub>2</sub>SiO<sub>3</sub>", "+ H<sub>2</sub>O"] },
+    { id: 27, name: "ナトリウムと水の反応", pattern: ["2", "Na", "+ 2H<sub>2</sub>O → 2", "NaOH", "+", "H<sub>2</sub>"] },
+    { id: 28, name: "アンモニアソーダ法 ①", pattern: ["NaCl", "+", "NH<sub>3</sub>", "+", "CO<sub>2</sub>", "+ H<sub>2</sub>O →", "NaHCO<sub>3</sub>", "+", "NH<sub>4</sub>Cl"] },
+    { id: 29, name: "炭酸水素ナトリウムの分解", pattern: ["2", "NaHCO<sub>3</sub>", "→", "Na<sub>2</sub>CO<sub>3</sub>", "+ H<sub>2</sub>O +", "CO<sub>2</sub>"] },
+    { id: 30, name: "水酸化カルシウムと二酸化炭素", pattern: ["Ca(OH)<sub>2</sub>", "+", "CO<sub>2</sub>", "→", "CaCO<sub>3</sub>", "+ H<sub>2</sub>O"] },
+    { id: 31, name: "炭酸カルシウムと二酸化炭素", pattern: ["CaCO<sub>3</sub>", "+ H<sub>2</sub>O +", "CO<sub>2</sub>", "→", "Ca(HCO<sub>3</sub>)<sub>2</sub>"] }
+  ];
+
+  function isStaticSymbol(str) {
+    return str.includes("+") || str.includes("→") || /^\d+$/.test(str.trim());
+  }
+
+  // --- 状態変数 ---
+  let peer = null;
+  let roomCode = "";
+  let isHost = false;
+  let myName = "";
+  let players = [];
+  let currentTurnIndex = 0;
+  let selectedCardFormula = null;
+  let aiDifficulty = "normal";
+
+  let activeReactionIndex = 0;
+  let allReactionsState = [];
+  let finishedRank = 1;
+
+  function createRoom() {
+    myName = document.getElementById("player-name").value || "ホスト";
+    aiDifficulty = document.getElementById("ai-difficulty").value;
+    roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+
+    peer = new Peer(`chem-game-${roomCode}`);
+    peer.on('open', () => {
+      isHost = true;
+      players = [{ id: peer.id, name: myName, isAI: false, hand: [], rank: null }];
+      document.getElementById("display-room-code").innerText = roomCode;
+      document.getElementById("waiting-room").style.display = "block";
+      updatePlayerList();
+    });
+
+    peer.on('connection', (conn) => {
+      conn.on('data', (data) => {
+        if (data.type === 'JOIN' && players.length < 8) {
+          players.push({ id: conn.peer, name: data.name, isAI: false, hand: [], rank: null });
+          updatePlayerList();
+        }
+      });
+    });
+  }
+
+  function joinRoom() {
+    myName = document.getElementById("player-name").value || "ゲスト";
+    roomCode = document.getElementById("room-code-input").value;
+
+    if (!roomCode || roomCode.length !== 4) {
+      alert("4桁の部屋番号を入力してください。");
+      return;
+    }
+
+    peer = new Peer();
+    peer.on('open', () => {
+      const conn = peer.connect(`chem-game-${roomCode}`);
+      conn.on('open', () => conn.send({ type: 'JOIN', name: myName }));
+      conn.on('data', (data) => {
+        if (data.type === 'SYNC') {
+          players = data.players;
+          allReactionsState = data.allReactionsState;
+          activeReactionIndex = data.activeReactionIndex;
+          currentTurnIndex = data.currentTurnIndex;
+          aiDifficulty = data.aiDifficulty;
+          finishedRank = data.finishedRank;
+          document.getElementById("lobby-screen").style.display = "none";
+          document.getElementById("game-screen").style.display = "flex";
+          render();
+        }
+      });
+    });
+  }
+
+  function updatePlayerList() {
+    const listEl = document.getElementById("player-list");
+    listEl.innerHTML = "";
+    players.forEach(p => {
+      const li = document.createElement("li");
+      li.className = "player-item";
+      li.innerHTML = `<span>${p.name}</span> ${p.isAI ? `<span class="badge-ai">AI (${getDiffLabel(aiDifficulty)})</span>` : ''}`;
+      listEl.appendChild(li);
+    });
+  }
+
+  function getDiffLabel(diff) {
+    if (diff === 'easy') return 'よわい';
+    if (diff === 'hard') return 'つよい';
+    return 'ふつう';
+  }
+
+  function startGame() {
+    if (!isHost) return;
+
+    let aiCount = 1;
+    while (players.length < 4) {
+      players.push({ id: `ai-${aiCount}`, name: `CPU ${aiCount}`, isAI: true, hand: [], rank: null });
+      aiCount++;
+    }
+
+    allReactionsState = reactionsMaster.map(r => {
+      let cardSlotsCount = 0;
+      r.pattern.forEach(part => { if (!isStaticSymbol(part)) cardSlotsCount++; });
+
+      let currentSlotIdx = 0;
+      return r.pattern.map(part => {
+        if (!isStaticSymbol(part)) {
+          const isBonus = (currentSlotIdx === cardSlotsCount - 1);
+          currentSlotIdx++;
+          return { required: part, filled: null, isBonus: isBonus };
+        } else {
+          return { textSymbol: part };
+        }
+      });
+    });
+
+    const allRequiredCards = [];
+    reactionsMaster.forEach(r => {
+      r.pattern.forEach(p => {
+        if (!isStaticSymbol(p)) allRequiredCards.push(p);
+      });
+    });
+    allRequiredCards.sort(() => Math.random() - 0.5);
+
+    players.forEach(p => { p.hand = []; p.rank = null; });
+    allRequiredCards.forEach((card, idx) => {
+      players[idx % players.length].hand.push(card);
+    });
+
+    activeReactionIndex = 0;
+    finishedRank = 1;
+
+    document.getElementById("lobby-screen").style.display = "none";
+    document.getElementById("game-screen").style.display = "flex";
+
+    render();
+    checkAITurn();
+  }
+
+  function getAvailableTaskIdsForCard(formula) {
+    const validTaskIds = [];
+    allReactionsState.forEach((rState, rIdx) => {
+      const needsFormula = rState.some(slot => slot.required === formula && slot.filled === null);
+      if (needsFormula) {
+        validTaskIds.push(reactionsMaster[rIdx].id);
+      }
+    });
+    return validTaskIds;
+  }
+
+  function getNextEmptyRequiredFormula(rIdx) {
+    const slots = allReactionsState[rIdx].filter(s => s.required);
+    const emptySlot = slots.find(s => s.filled === null);
+    return emptySlot ? emptySlot.required : null;
+  }
+
+  // --- 描画処理 ---
+  function render() {
+    const currentReaction = reactionsMaster[activeReactionIndex];
+    const currentSlotsState = allReactionsState[activeReactionIndex];
+    const currentPlayer = players[currentTurnIndex];
+    const myPlayer = players.find(p => p.id === peer.id) || players[0];
+    const isMyTurn = currentPlayer.id === myPlayer.id;
+
+    // 1. 課題タブ＆ボード描画
+    const activeTabsEl = document.getElementById("active-reaction-tabs");
+    const completedTabsEl = document.getElementById("completed-reaction-tabs");
+    activeTabsEl.innerHTML = "";
+    completedTabsEl.innerHTML = "";
+
+    reactionsMaster.forEach((r, idx) => {
+      const slots = allReactionsState[idx] ? allReactionsState[idx].filter(s => s.required) : [];
+      const filledCount = slots.filter(s => s.filled !== null).length;
+      
+      const isCompleted = slots.length > 0 && filledCount === slots.length;
+      const isInProgress = filledCount > 0 && !isCompleted;
+
+      // 自分の手札から「今すぐ配置可能」な枠があるかチェック
+      const nextRequired = getNextEmptyRequiredFormula(idx);
+      const isPlayableTask = isMyTurn && !isCompleted && nextRequired && myPlayer.hand.includes(nextRequired);
+
+      let statusClass = "";
+      if (isCompleted) {
+        statusClass = "completed";
+      } else if (isPlayableTask) {
+        statusClass = "playable-task"; // 青色ハイライト
+      } else if (isInProgress) {
+        statusClass = "in-progress";
+      }
+
+      const tabBtn = document.createElement("button");
+      tabBtn.className = `tab-btn ${statusClass} ${idx === activeReactionIndex ? 'active' : ''}`;
+      tabBtn.innerText = r.id;
+      tabBtn.onclick = () => {
+        activeReactionIndex = idx;
+        render();
+      };
+
+      if (isCompleted) completedTabsEl.appendChild(tabBtn);
+      else activeTabsEl.appendChild(tabBtn);
+    });
+
+    if (completedTabsEl.children.length === 0) {
+      completedTabsEl.innerHTML = `<span style="font-size:0.7rem; color:#94a3b8;">まだ完了なし</span>`;
+    }
+
+    document.getElementById("reaction-title").innerText = `課題 ${currentReaction.id}: ${currentReaction.name}`;
+
+    const boardEl = document.getElementById("board");
+    boardEl.innerHTML = "";
+    
+    let fillableIdxCount = 0;
+    currentSlotsState.forEach((item) => {
+      const wrapper = document.createElement("div");
+      wrapper.className = "slot-wrapper";
+
+      if (item.textSymbol) {
+        wrapper.innerHTML = `<span class="symbol-text">${item.textSymbol}</span>`;
+      } else {
+        const slotIdx = fillableIdxCount;
+        fillableIdxCount++;
+
+        const slotEl = document.createElement("div");
+        slotEl.className = `slot ${item.isBonus ? 'bonus' : ''} ${item.filled ? 'filled' : ''}`;
+        slotEl.onclick = () => onSlotClick(slotIdx);
+        slotEl.innerHTML = `
+          <div class="slot-label">${item.isBonus ? '★ボーナス' : `枠 ${slotIdx + 1}`}</div>
+          <div class="slot-val">${item.filled ? item.filled : `[ ${item.required} ]`}</div>
+        `;
+        wrapper.appendChild(slotEl);
+      }
+      boardEl.appendChild(wrapper);
+    });
+
+    // 2. プレイヤー状態＆手番表示
+    document.getElementById("turn-display").innerText = `手番: ${currentPlayer.name} ${isMyTurn ? '(あなた)' : ''}`;
+
+    const playersStatusEl = document.getElementById("players-status");
+    playersStatusEl.innerHTML = "";
+    players.forEach((p, idx) => {
+      const isCurrent = idx === currentTurnIndex;
+      const isMe = p.id === myPlayer.id;
+      const div = document.createElement("div");
+      
+      let statusText = `${p.name}${isMe ? ' (あなた)' : ''}: ${p.hand.length}枚`;
+      let extraClass = isCurrent ? 'active-player' : '';
+
+      if (p.rank) {
+        statusText = `🏆 ${p.rank}位: ${p.name}${isMe ? ' (あなた)' : ''}`;
+        extraClass = 'finished';
+      }
+
+      div.className = `player-card-count ${extraClass}`;
+      div.innerText = statusText;
+      playersStatusEl.appendChild(div);
+    });
+
+    // 3. 手札の段分け描画（折り返し）
+    const requiredNextFormula = getNextEmptyRequiredFormula(activeReactionIndex);
+    const handPlayableEl = document.getElementById("hand-playable");
+    const handUnplayableEl = document.getElementById("hand-unplayable");
+    handPlayableEl.innerHTML = "";
+    handUnplayableEl.innerHTML = "";
+
+    const cardCounts = {};
+    myPlayer.hand.forEach(formula => {
+      cardCounts[formula] = (cardCounts[formula] || 0) + 1;
+    });
+
+    Object.keys(cardCounts).forEach((formula) => {
+      const count = cardCounts[formula];
+      const availableTaskIds = getAvailableTaskIdsForCard(formula);
+      const taskIdsStr = availableTaskIds.length > 0 ? availableTaskIds.join(',') : 'なし';
+
+      const isPlayable = isMyTurn && (requiredNextFormula === formula);
+
+      const cardEl = document.createElement("div");
+      cardEl.className = `card ${isPlayable ? 'playable' : ''} ${selectedCardFormula === formula ? 'selected' : ''}`;
+      
+      cardEl.onclick = () => {
+        selectedCardFormula = (selectedCardFormula === formula) ? null : formula;
+        render();
+      };
+
+      cardEl.innerHTML = `
+        <div class="card-formula">${formula}</div>
+        <div class="card-tasks-info">未完了:${taskIdsStr}</div>
+      `;
+
+      if (count > 1) {
+        const badge = document.createElement("div");
+        badge.className = "card-count-badge";
+        badge.innerText = `×${count}`;
+        cardEl.appendChild(badge);
+      }
+
+      if (isPlayable) {
+        handPlayableEl.appendChild(cardEl);
+      } else {
+        handUnplayableEl.appendChild(cardEl);
+      }
+    });
+
+    if (handPlayableEl.children.length === 0) {
+      handPlayableEl.innerHTML = `<span style="font-size:0.7rem; color:#94a3b8; padding-left:2px;">配置可能なカードはありません</span>`;
+    }
+    if (handUnplayableEl.children.length === 0) {
+      handUnplayableEl.innerHTML = `<span style="font-size:0.7rem; color:#94a3b8; padding-left:2px;">カードはありません</span>`;
+    }
+
+    // 候補タグの表示
+    const candidatePanel = document.getElementById("candidate-panel");
+    const candidateTags = document.getElementById("candidate-tags");
+
+    if (selectedCardFormula && myPlayer.hand.includes(selectedCardFormula)) {
+      candidatePanel.style.display = "block";
+      document.getElementById("selected-card-name").innerHTML = selectedCardFormula;
+      candidateTags.innerHTML = "";
+
+      const availableTaskIds = getAvailableTaskIdsForCard(selectedCardFormula);
+
+      if (availableTaskIds.length === 0) {
+        candidateTags.innerHTML = `<span style="color:#ef4444; font-size:0.7rem;">※全課題で配置済みです</span>`;
+      } else {
+        availableTaskIds.forEach(id => {
+          const tag = document.createElement("span");
+          tag.className = "candidate-tag";
+          tag.innerText = `課題 ${id}`;
+          tag.onclick = () => {
+            activeReactionIndex = id - 1;
+            render();
+          };
+          candidateTags.appendChild(tag);
+        });
+      }
+    } else {
+      candidatePanel.style.display = "none";
+    }
+  }
+
+  // --- ゲーム操作 ---
+  function onSlotClick(targetCardSlotIndex) {
+    const currentPlayer = players[currentTurnIndex];
+    const myPlayer = players.find(p => p.id === peer.id) || players[0];
+
+    if (currentPlayer.id !== myPlayer.id || selectedCardFormula === null) return;
+
+    const handIndex = myPlayer.hand.findIndex(c => c === selectedCardFormula);
+    if (handIndex === -1) return;
+
+    executeMove(selectedCardFormula, handIndex, activeReactionIndex, targetCardSlotIndex, myPlayer.name);
+  }
+
+  function executeMove(cardFormula, handIndex, rIndex, targetSlotIndex, actorName) {
+    const currentSlotsState = allReactionsState[rIndex];
+    const fillableSlots = currentSlotsState.filter(s => s.required);
+    const firstEmptyIdx = fillableSlots.findIndex(s => s.filled === null);
+
+    if (firstEmptyIdx === -1 || targetSlotIndex !== firstEmptyIdx) {
+      document.getElementById("msg-display").innerText = `❌ 左から順に（枠 ${firstEmptyIdx + 1}）配置してください。`;
+      return;
+    }
+
+    const targetSlot = fillableSlots[firstEmptyIdx];
+
+    if (targetSlot.required === cardFormula) {
+      targetSlot.filled = cardFormula;
+      players[currentTurnIndex].hand.splice(handIndex, 1);
+      selectedCardFormula = null;
+
+      if (players[currentTurnIndex].hand.length === 0) {
+        players[currentTurnIndex].rank = finishedRank;
+        document.getElementById("msg-display").innerText = `🎉【${finishedRank}位確定！】 ${actorName} があがりました！`;
+        finishedRank++;
+
+        const activePlayers = players.filter(p => p.rank === null);
+        if (activePlayers.length <= 1) {
+          if (activePlayers.length === 1) {
+            activePlayers[0].rank = finishedRank;
+          }
+          document.getElementById("msg-display").innerText = `🏁【ゲーム終了】 全員の順位が確定しました！`;
+          render();
+          return;
+        }
+
+        switchTurn();
+        return;
+      }
+
+      if (targetSlot.isBonus) {
+        document.getElementById("msg-display").innerText = `✨【ボーナス枠！】 ${actorName} はもう一度行動できます！`;
+        render();
+        checkAITurn();
+      } else {
+        document.getElementById("msg-display").innerText = `${actorName} がカードを配置しました。`;
+        switchTurn();
+      }
+    } else {
+      document.getElementById("msg-display").innerText = `❌ カードが違います！`;
+    }
+  }
+
+  function handlePass() {
+    const currentPlayer = players[currentTurnIndex];
+    const myPlayer = players.find(p => p.id === peer.id) || players[0];
+
+    if (currentPlayer.id !== myPlayer.id && !currentPlayer.isAI) return;
+
+    document.getElementById("msg-display").innerText = `${currentPlayer.name} がパスしました。`;
+    selectedCardFormula = null;
+    switchTurn();
+  }
+
+  function switchTurn() {
+    let loopCount = 0;
+    do {
+      currentTurnIndex = (currentTurnIndex + 1) % players.length;
+      loopCount++;
+    } while (players[currentTurnIndex].rank !== null && loopCount < players.length);
+
+    render();
+    checkAITurn();
+  }
+
+  // --- AI思考 ---
+  function checkAITurn() {
+    const currentPlayer = players[currentTurnIndex];
+    if (!currentPlayer || !currentPlayer.isAI || currentPlayer.rank !== null) return;
+
+    document.getElementById("msg-display").innerText = `${currentPlayer.name} が思考中...`;
+
+    setTimeout(() => {
+      const possibleMoves = [];
+
+      allReactionsState.forEach((rState, rIdx) => {
+        const fillableSlots = rState.filter(s => s.required);
+        const firstEmptyIdx = fillableSlots.findIndex(s => s.filled === null);
+
+        if (firstEmptyIdx !== -1) {
+          const targetSlot = fillableSlots[firstEmptyIdx];
+          const handIdx = currentPlayer.hand.findIndex(c => c === targetSlot.required);
+
+          if (handIdx !== -1) {
+            possibleMoves.push({
+              rIdx: rIdx,
+              slotIdx: firstEmptyIdx,
+              handIdx: handIdx,
+              cardFormula: currentPlayer.hand[handIdx],
+              isBonus: targetSlot.isBonus
+            });
+          }
+        }
+      });
+
+      if (possibleMoves.length === 0) {
+        handlePass();
+        return;
+      }
+
+      let chosenMove = null;
+
+      if (aiDifficulty === "easy") {
+        if (Math.random() < 0.5) {
+          handlePass();
+          return;
+        }
+        chosenMove = possibleMoves[Math.floor(Math.random() * possibleMoves.length)];
+      } else if (aiDifficulty === "hard") {
+        const bonusMove = possibleMoves.find(m => m.isBonus);
+        if (bonusMove) {
+          chosenMove = bonusMove;
+        } else {
+          const counts = {};
+          currentPlayer.hand.forEach(c => counts[c] = (counts[c] || 0) + 1);
+          possibleMoves.sort((a, b) => counts[b.cardFormula] - counts[a.cardFormula]);
+          chosenMove = possibleMoves[0];
+        }
+      } else {
+        chosenMove = possibleMoves[0];
+      }
+
+      activeReactionIndex = chosenMove.rIdx;
+      executeMove(chosenMove.cardFormula, chosenMove.handIdx, chosenMove.rIdx, chosenMove.slotIdx, currentPlayer.name);
+
+    }, 1000);
+  }
+</script>
+</body>
+</html>
